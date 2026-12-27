@@ -1,0 +1,33 @@
+version: '3.9'
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: balanco_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: balancodb
+      POSTGRES_USER: user_teste
+      POSTGRES_PASSWORD: teste
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  api:
+    build:
+      context: ./
+    container_name: balanco_api
+    restart: unless-stopped
+    depends_on:
+      - postgres
+    environment:
+      DATABASE_URL: postgresql://user_teste:teste@postgres:5432/balancodb?schema=public
+      PORT: 3000
+      JWT_SECRET: super-secret-key
+    ports:
+      - '3000:3000'
+    command: sh -c "npx prisma migrate deploy && node dist/src/main"
+
+volumes:
+  postgres_data:

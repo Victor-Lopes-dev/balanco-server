@@ -1,0 +1,196 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserRole {
+  ADMIN
+  OPERATOR
+  AUDITOR
+}
+
+enum InventoryStatus {
+  SYNCING
+  OPEN
+  FIRST_RECOUNT
+  SECOND_RECOUNT
+  CLOSED
+  FINISHED
+}
+
+enum CountStatus {
+  COUNTED
+  RECOUNTED
+  ADJUSTED
+  OUT_OF_SCOPE
+}
+
+enum ScanActionType {
+  SCAN
+  MANUAL_ADJUSTMENT
+  RECOUNT
+}
+
+model User {
+  id             String           @id @default(uuid())
+  name           String
+  email          String           @unique
+  passwordHash   String
+  role           UserRole         @default(OPERATOR)
+  createdAt      DateTime         @default(now())
+  openedBatches  InventoryBatch[] @relation("OpenedByUser")
+  scanLogs       InventoryScanLog[]
+
+  teamMembers      InventoryTeamMember[]
+}
+
+model Store {
+  id          String           @id @default(uuid())
+  code        String           @unique
+  name        String
+  createdAt   DateTime         @default(now())
+  inventories InventoryBatch[]
+}
+
+model Product {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  ean         String?  @unique
+  description String
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  scopeItems InventoryScopeItem[]
+  countItems InventoryCountItem[]
+  scanLogs   InventoryScanLog[]
+  lvItems    InventoryScopeLV[]
+
+  @@index([code])
+  @@index([ean])
+}
+
+model InventoryBatch {
+  id                String                @id @default(uuid())
+  inventoryCode     String                @unique
+  storeId           String
+  expectedFileName  String?
+  openedByUserId    String
+  openedAt          DateTime              @default(now())
+  closedAt          DateTime?
+  status            InventoryStatus       @default(OPEN)
+  store             Store                 @relation(fields: [storeId], references: [id])
+  openedByUser      User                  @relation("OpenedByUser", fields: [openedByUserId], references: [id])
+  scopeItems        InventoryScopeItem[]
+  countItems        InventoryCountItem[]
+  scanLogs          InventoryScanLog[]
+  exports           InventoryExport[]
+  teamMembers       InventoryTeamMember[]
+  lvItems           InventoryScopeLV[]
+  scopeSyncStartedAt DateTime?
+  scopeSyncEndedAt   DateTime?
+  scopeSyncError     String?
+}
+
+model InventoryScopeItem {
+  id               String         @id @default(uuid())
+  inventoryBatchId String
+  productId        String
+  expectedQuantity Int
+  lineNumber       Int?
+  createdAt        DateTime       @default(now())
+  inventoryBatch   InventoryBatch @relation(fields: [inventoryBatchId], references: [id], onDelete: Cascade)
+  product          Product        @relation(fields: [productId], references: [id])
+
+  @@unique([inventoryBatchId, productId])
+
+  @@index([inventoryBatchId])
+  @@index([productId])
+}
+
+model InventoryScopeLV {
+  id               String   @id @default(uuid())
+  inventoryBatchId String
+  productId        String
+  expectedQuantity Int
+  batchVal         Int?
+  barCode          String?
+  expirationDate   DateTime?
+  expirationLabel  String?
+  batch            String?
+  createdAt        DateTime @default(now())
+  inventoryBatch   InventoryBatch   @relation(fields: [inventoryBatchId], references: [id], onDelete: Cascade)
+  product          Product          @relation(fields: [productId], references: [id])
+
+  @@unique([inventoryBatchId, productId, batch, expirationLabel])
+
+  @@index([inventoryBatchId])
+  @@index([productId])
+  @@index([batch])
+  @@index([expirationDate])
+  @@index([barCode])
+}
+
+model InventoryCountItem {
+  id                      String         @id @default(uuid())
+  inventoryBatchId        String
+  productId               String
+  countedQuantity         Int            @default(0)
+  lastScannedAt           DateTime?
+  lastScannedBy           String?
+  manualAdjustmentQuantity Int?
+  adjustmentReason        String?
+  status                  CountStatus    @default(COUNTED)
+  updatedAt               DateTime       @updatedAt
+  inventoryBatch          InventoryBatch @relation(fields: [inventoryBatchId], references: [id], onDelete: Cascade)
+  product                 Product        @relation(fields: [productId], references: [id])
+
+  @@unique([inventoryBatchId, productId])
+
+  @@index([inventoryBatchId])
+  @@index([productId])
+  @@index([status])
+}
+
+model InventoryScanLog {
+  id               String         @id @default(uuid())
+  inventoryBatchId String
+  productId        String
+  eanRead          String?
+  actionType       ScanActionType
+  quantityDelta    Int
+  deviceId         String?
+  userId           String
+  createdAt        DateTime       @default(now())
+  inventoryBatch   InventoryBatch @relation(fields: [inventoryBatchId], references: [id], onDelete: Cascade)
+  product          Product        @relation(fields: [productId], references: [id])
+  user             User           @relation(fields: [userId], references: [id])
+}
+
+model InventoryExport {
+  id               String         @id @default(uuid())
+  inventoryBatchId String
+  fileName         String
+  fileContent      String
+  layoutVersion    String         @default("1.0")
+  generatedAt      DateTime       @default(now())
+  generatedBy      String
+  inventoryBatch   InventoryBatch @relation(fields: [inventoryBatchId], references: [id], onDelete: Cascade)
+}
+
+model InventoryTeamMember {
+  id               String         @id @default(uuid())
+  inventoryBatchId String
+  userId           String
+  
+  inventoryBatch   InventoryBatch @relation(fields: [inventoryBatchId], references: [id], onDelete: Cascade)
+  user             User           @relation(fields: [userId], references: [id])
+  
+  createdAt        DateTime       @default(now())
+
+  @@unique([inventoryBatchId, userId]) 
+}
